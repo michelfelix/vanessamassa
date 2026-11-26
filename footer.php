@@ -71,8 +71,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 
             <div>
                 <h2 class="footer-title">Contato</h2>
-                <?php if ( get_theme_mod( 'estetica_address' ) ) : ?>
-                    <p><?php echo nl2br( esc_html( get_theme_mod( 'estetica_address' ) ) ); ?></p>
+                <?php if ( estetica_full_address() ) : ?>
+                    <p><?php echo esc_html( estetica_full_address() ); ?></p>
+                <?php endif; ?>
+
+                <?php if ( estetica_phone_e164() ) : ?>
+                    <p><a href="tel:<?php echo esc_attr( estetica_phone_e164() ); ?>"><?php echo esc_html( estetica_phone_display() ); ?></a></p>
                 <?php endif; ?>
 
                 <?php if ( estetica_directions_url() ) : ?>

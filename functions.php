@@ -7,6 +7,16 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
+/*
+ * Perfil da Empresa no Google "Dra. Vanessa Massa" (R. Nazaré Paulista, 555).
+ * CID e coordenadas tirados do pin do próprio perfil no Google Maps.
+ * Podem ser sobrescritos em Aparência → Personalizar → Informações do site.
+ */
+define( 'ESTETICA_GBP_URL', 'https://www.google.com/maps?cid=2476926015356216229' );
+define( 'ESTETICA_DEFAULT_LAT', '-23.544594' );
+define( 'ESTETICA_DEFAULT_LNG', '-46.6974446' );
+define( 'ESTETICA_DEFAULT_HOURS', 'Mo-Fr 10:00-18:00; Sa 10:00-16:00' ); // Horários do perfil no Google (nov/2026).
+
 function estetica_institucional_setup() {
     add_theme_support( 'title-tag' );
     add_theme_support( 'post-thumbnails' );
@@ -99,6 +109,23 @@ function estetica_institucional_customize_register( $wp_customize ) {
         ),
         'maps_url' => array(
             'label'   => 'Link do perfil no Google Maps (botão "Como chegar")',
+            'default' => ESTETICA_GBP_URL,
+        ),
+        // Coordenadas do pin do Perfil da Empresa no Google (schema "geo").
+        'latitude' => array(
+            'label'   => 'Latitude (schema)',
+            'default' => ESTETICA_DEFAULT_LAT,
+        ),
+        'longitude' => array(
+            'label'   => 'Longitude (schema)',
+            'default' => ESTETICA_DEFAULT_LNG,
+        ),
+        'opening_hours' => array(
+            'label'   => 'Horários (schema). Formato: Mo-Fr 10:00-18:00; Sa 10:00-16:00',
+            'default' => ESTETICA_DEFAULT_HOURS,
+        ),
+        'same_as' => array(
+            'label'   => 'Outros perfis (schema sameAs): URLs separadas por vírgula (Doctoralia, Facebook…)',
             'default' => '',
         ),
     );
@@ -262,7 +289,69 @@ function estetica_map_embed_url() {
     if ( ! $address ) {
         return '';
     }
-    return 'https://www.google.com/maps?q=' . rawurlencode( $address ) . '&output=embed';
+    // Com o nome na busca, o pin do mapa abre o Perfil da Empresa no Google,
+    // e não apenas o endereço genérico.
+    return 'https://www.google.com/maps?q=' . rawurlencode( 'Dra. Vanessa Massa, ' . $address ) . '&output=embed';
+}
+
+/**
+ * Link do Perfil da Empresa no Google.
+ */
+function estetica_gbp_url() {
+    return trim( (string) get_theme_mod( 'estetica_maps_url', ESTETICA_GBP_URL ) );
+}
+
+/**
+ * Telefone (o mesmo número do WhatsApp) em E.164 e no formato de exibição.
+ */
+function estetica_phone_e164() {
+    $digits = preg_replace( '/\D+/', '', (string) get_theme_mod( 'estetica_whatsapp', '' ) );
+    if ( ! $digits ) {
+        return '';
+    }
+    return '+' . ( 0 === strpos( $digits, '55' ) ? $digits : '55' . $digits );
+}
+
+function estetica_phone_display() {
+    $local = substr( estetica_phone_e164(), 3 ); // Sem o +55.
+    if ( preg_match( '/^(\d{2})(\d{4,5})(\d{4})$/', $local, $m ) ) {
+        return '(' . $m[1] . ') ' . $m[2] . '-' . $m[3];
+    }
+    return $local;
+}
+
+/**
+ * Converte "Mo-Fr 10:00-18:00; Sa 09:00-13:00" em OpeningHoursSpecification.
+ */
+function estetica_opening_hours_spec() {
+    $days_map = array(
+        'Mo' => 'Monday', 'Tu' => 'Tuesday', 'We' => 'Wednesday', 'Th' => 'Thursday',
+        'Fr' => 'Friday', 'Sa' => 'Saturday', 'Su' => 'Sunday',
+    );
+    $order = array_keys( $days_map );
+    $specs = array();
+
+    foreach ( explode( ';', (string) get_theme_mod( 'estetica_opening_hours', ESTETICA_DEFAULT_HOURS ) ) as $rule ) {
+        if ( ! preg_match( '/^\s*([A-Za-z]{2})(?:-([A-Za-z]{2}))?\s+(\d{1,2}:\d{2})-(\d{1,2}:\d{2})\s*$/', $rule, $m ) ) {
+            continue;
+        }
+        $from = array_search( ucfirst( strtolower( $m[1] ) ), $order, true );
+        $to   = $m[2] ? array_search( ucfirst( strtolower( $m[2] ) ), $order, true ) : $from;
+        if ( false === $from || false === $to || $to < $from ) {
+            continue;
+        }
+        $days = array();
+        for ( $i = $from; $i <= $to; $i++ ) {
+            $days[] = $days_map[ $order[ $i ] ];
+        }
+        $specs[] = array(
+            '@type'     => 'OpeningHoursSpecification',
+            'dayOfWeek' => $days,
+            'opens'     => $m[3],
+            'closes'    => $m[4],
+        );
+    }
+    return $specs;
 }
 
 /**
@@ -270,7 +359,7 @@ function estetica_map_embed_url() {
  * senão monta uma rota para o endereço.
  */
 function estetica_directions_url() {
-    $maps_url = get_theme_mod( 'estetica_maps_url', '' );
+    $maps_url = estetica_gbp_url();
     if ( $maps_url ) {
         return $maps_url;
     }
@@ -359,7 +448,6 @@ function estetica_local_business_schema() {
     $person_id   = $home . '#dra-vanessa';
     $neighborhood = get_theme_mod( 'estetica_neighborhood', 'Vila Madalena' );
     $city         = get_theme_mod( 'estetica_city', 'São Paulo' );
-    $whatsapp     = preg_replace( '/\D+/', '', (string) get_theme_mod( 'estetica_whatsapp', '' ) );
 
     $address = array(
         '@type'           => 'PostalAddress',
@@ -390,16 +478,22 @@ function estetica_local_business_schema() {
         );
     }
 
-    $same_as = array_values( array_filter( array(
-        get_theme_mod( 'estetica_instagram', '' ),
-        get_theme_mod( 'estetica_maps_url', '' ),
-    ) ) );
+    $extra_profiles = array_map( 'trim', explode( ',', (string) get_theme_mod( 'estetica_same_as', '' ) ) );
+    $same_as = array_values( array_unique( array_filter( array_merge(
+        array(
+            get_theme_mod( 'estetica_instagram', '' ),
+            estetica_gbp_url(),
+        ),
+        $extra_profiles
+    ), function ( $url ) {
+        return (bool) filter_var( $url, FILTER_VALIDATE_URL );
+    } ) ) );
 
     $business = array(
         '@type'       => array( 'HealthAndBeautyBusiness', 'MedicalBusiness' ),
         '@id'         => $business_id,
-        'name'        => 'Dra. Vanessa Massa – Biomédica Esteta',
-        'alternateName' => get_bloginfo( 'name' ),
+        // Igual ao nome do Perfil da Empresa no Google (consistência de NAP).
+        'name'        => 'Dra. Vanessa Massa',
         'description' => 'Biomédica esteta na ' . $neighborhood . ', ' . $city . '. Harmonização facial e corporal: ' . implode( ', ', $procedure_names ) . '.',
         'url'         => $home,
         'image'       => estetica_photo_url( 'photo_hero', '/wp-content/uploads/2026/08/perfil2.jpg', 'large' ),
@@ -418,8 +512,20 @@ function estetica_local_business_schema() {
         ),
     );
 
-    if ( $whatsapp ) {
-        $business['telephone'] = '+' . ( 0 === strpos( $whatsapp, '55' ) ? $whatsapp : '55' . $whatsapp );
+    if ( estetica_phone_e164() ) {
+        $business['telephone'] = estetica_phone_e164();
+    }
+    $lat = get_theme_mod( 'estetica_latitude', ESTETICA_DEFAULT_LAT );
+    $lng = get_theme_mod( 'estetica_longitude', ESTETICA_DEFAULT_LNG );
+    if ( is_numeric( $lat ) && is_numeric( $lng ) ) {
+        $business['geo'] = array(
+            '@type'     => 'GeoCoordinates',
+            'latitude'  => (float) $lat,
+            'longitude' => (float) $lng,
+        );
+    }
+    if ( estetica_opening_hours_spec() ) {
+        $business['openingHoursSpecification'] = estetica_opening_hours_spec();
     }
     if ( estetica_directions_url() ) {
         $business['hasMap'] = estetica_directions_url();
